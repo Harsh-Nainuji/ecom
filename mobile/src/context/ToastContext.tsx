@@ -1,4 +1,4 @@
-import { PropsWithChildren, createContext, useCallback, useContext, useState } from 'react';
+import { PropsWithChildren, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { CheckCircle2, AlertCircle, Info, AlertTriangle } from 'lucide-react-native';
 import { S } from '../lib/theme';
@@ -23,12 +23,23 @@ export function ToastProvider({ children }: PropsWithChildren) {
     message: '',
     type: 'success',
   });
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((message: string, type: ToastType = 'success') => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+    }
     setToast({ visible: true, message, type });
-    setTimeout(() => {
+    timerRef.current = setTimeout(() => {
       setToast((prev) => ({ ...prev, visible: false }));
+      timerRef.current = null;
     }, 3000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
   }, []);
 
   let Icon = CheckCircle2;
@@ -98,5 +109,6 @@ const styles = StyleSheet.create({
   toastText: {
     fontSize: 14,
     fontWeight: '600',
+    flexShrink: 1,
   },
 });

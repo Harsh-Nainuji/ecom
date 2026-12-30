@@ -1,5 +1,4 @@
 import { Platform } from 'react-native';
-import RazorpayCheckout from 'react-native-razorpay';
 
 export interface OpenRazorpayOptions {
   key: string;
@@ -24,67 +23,71 @@ export interface RazorpayPaymentSuccess {
   razorpay_signature: string;
 }
 
+const SCRIPT_LOAD_TIMEOUT_MS = 12_000;
+
 /**
- * Universal Razorpay Checkout Helper
- * Handles real Razorpay keys AND dev test fallback mode cleanly.
+ * Production-safe Razorpay Checkout wrapper.
+ * - ZERO silent mock auto-success in release/production builds!
+ * - Mock checkout requires BOTH __DEV__ AND EXPO_PUBLIC_ALLOW_MOCK_PAYMENTS=true.
+ * - Lazy-imports native `react-native-razorpay` so web/Expo Go do not crash at module load.
  */
 export function openRazorpayCheckout(options: OpenRazorpayOptions): Promise<RazorpayPaymentSuccess> {
   return new Promise((resolve, reject) => {
-    // 1. Check if mock test mode applies (placeholder key or mock order ID)
-    const isMockKey = !options.key || options.key === 'rzp_test_5678' || options.key.length < 12;
-    const isMockOrder = options.order_id.startsWith('order_test_');
+    const allowMock =
+      __DEV__ && process.env.EXPO_PUBLIC_ALLOW_MOCK_PAYMENTS === 'true';
 
-    if (isMockKey || isMockOrder) {
-      if (Platform.OS === 'web') {
-        const confirmPayment = typeof window !== 'undefined'
-          ? window.confirm(
-              `FabZone Payment Gateway (Test Mode):\n\nTotal Amount: ₹${(options.amount / 100).toFixed(0)}\nOrder Reference: ${options.order_id}\n\nClick OK to simulate a successful payment, or Cancel to abort.`
-            )
-          : true;
-
-        if (confirmPayment) {
-          return resolve({
-            razorpay_order_id: options.order_id,
-            razorpay_payment_id: `pay_test_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            razorpay_signature: `sig_test_${Date.now()}`,
-          });
-        } else {
-          return reject({ description: 'Payment cancelled by user' });
-        }
-      } else {
-        // Simulate successful checkout in dev mock mode for native platforms
-        return resolve({
-          razorpay_order_id: options.order_id,
-          razorpay_payment_id: `pay_test_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          razorpay_signature: `sig_test_${Date.now()}`,
-        });
+    if (!options.key || options.key.length < 12) {
+      if (!allowMock) {
+        return reject(new Error('Online payment gateway is not configured. Please use another payment method.'));
       }
     }
 
-    // 2. Real Razorpay SDK Integration
+    if (options.order_id.startsWith('order_test_')) {
+      if (!allowMock) {
+        return reject(new Error('Invalid test order reference received in production mode.'));
+      }
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        const ok = window.confirm(
+          `[DEV MOCK] Razorpay Test Checkout\nAmount: ₹${(options.amount / 100).toFixed(2)}\nRef: ${options.order_id}`
+        );
+        if (!ok) return reject({ description: 'Payment cancelled by user' });
+      }
+      return resolve({
+        razorpay_order_id: options.order_id,
+        razorpay_payment_id: `pay_test_${Date.now()}`,
+        razorpay_signature: `sig_test_${Date.now()}`,
+      });
+    }
+
     if (Platform.OS === 'web') {
-      const loadScript = (): Promise<boolean> => {
-        return new Promise((res) => {
+      const loadScript = (): Promise<boolean> =>
+        new Promise((res) => {
           if (typeof window !== 'undefined' && (window as any).Razorpay) {
             return res(true);
           }
           const script = document.createElement('script');
           script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-          script.onload = () => res(true);
-          script.onerror = () => res(false);
+          script.async = true;
+          const timer = setTimeout(() => res(false), SCRIPT_LOAD_TIMEOUT_MS);
+          script.onload = () => {
+            clearTimeout(timer);
+            res(true);
+          };
+          script.onerror = () => {
+            clearTimeout(timer);
+            res(false);
+          };
           document.body.appendChild(script);
         });
-      };
 
       loadScript()
         .then((loaded) => {
-          if (!loaded) {
-            return reject(new Error('Failed to load Razorpay Web Checkout SDK script. Please check connection.'));
+          if (!loaded || !(window as any).Razorpay) {
+            return reject(new Error('Failed to load Razorpay Checkout. Please check your internet connection.'));
           }
-
           const rzpOptions = {
             ...options,
-            handler: function (response: any) {
+            handler: (response: RazorpayPaymentSuccess) => {
               resolve({
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
@@ -92,26 +95,33 @@ export function openRazorpayCheckout(options: OpenRazorpayOptions): Promise<Razo
               });
             },
             modal: {
-              ondismiss: function () {
-                reject({ description: 'Payment process cancelled by user' });
-              },
+              ondismiss: () => reject({ description: 'Payment cancelled by user' }),
             },
           };
-
-          const razorpayInstance = new (window as any).Razorpay(rzpOptions);
-          razorpayInstance.open();
+          new (window as any).Razorpay(rzpOptions).open();
         })
-        .catch((err) => reject(err));
-    } else {
+        .catch(reject);
+      return;
+    }
+
+    // Native lazy load (prevents web bundle crash)
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const RazorpayCheckout = require('react-native-razorpay').default;
+      if (!RazorpayCheckout?.open) {
+        return reject(new Error('Razorpay native module is unavailable in this build. Use a dev/release APK.'));
+      }
       RazorpayCheckout.open(options)
-        .then((res: any) => {
+        .then((res: RazorpayPaymentSuccess) => {
           resolve({
             razorpay_order_id: res.razorpay_order_id,
             razorpay_payment_id: res.razorpay_payment_id,
             razorpay_signature: res.razorpay_signature,
           });
         })
-        .catch((err: any) => reject(err));
+        .catch(reject);
+    } catch {
+      reject(new Error('Razorpay native module is unavailable in Expo Go. Please use an EAS build or UPI QR.'));
     }
   });
 }

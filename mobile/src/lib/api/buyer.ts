@@ -1,5 +1,7 @@
 import { supabase } from '../supabase';
 import { getApiBaseUrl } from '../config';
+import { apiRequest } from '../apiClient';
+import { isValidUtr, normalizeUtr } from '../pricing';
 import type {
   Address,
   CartItemWithProduct,
@@ -395,21 +397,12 @@ export async function updateCartItem(buyerId: string, variantId: string, quantit
     if (!error) return;
   }
 
-  // 4. API endpoint fallback to create variant and upsert cart item via service role
-  try {
-    const res = await fetch(`${getApiBaseUrl()}/api/cart`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ buyerId, variantId: targetVariantId || variantId, productId: targetProductId, quantity }),
-    });
-    if (res.ok) return;
-    const json = await res.json().catch(() => ({}));
-    if (json.error) throw new Error(json.error);
-  } catch (err: any) {
-    if (err.message && !err.message.includes('fetch')) {
-      throw err;
-    }
-  }
+  // 4. Authenticated API endpoint fallback (never swallows real errors!)
+  await apiRequest('/api/cart', {
+    method: 'POST',
+    body: { variantId: targetVariantId || variantId, quantity },
+    requireAuth: true,
+  });
 }
 
 export async function removeCartItem(buyerId: string, variantId: string) {
@@ -491,31 +484,40 @@ export async function fetchOrderDetail(buyerId: string, id: string) {
   return { ...data, delivery_otps: normalizedOtp, order_items: normalizedItems } as OrderDetail;
 }
 
-export async function createRazorpayOrder(addressId: string, buyerId?: string) {
-  const user = buyerId ?? (await supabase.auth.getUser()).data.user?.id;
+export async function createRazorpayOrder(addressId: string, _buyerId?: string) {
   if (!addressId || addressId === 'null' || addressId === 'undefined') {
     throw new Error('Please select a delivery address before checking out.');
   }
-  if (!user || user === 'null' || user === 'undefined') {
-    throw new Error('You must be signed in to place an order.');
-  }
-  let res: Response;
+  return apiRequest<RazorpayOrderIntent>('/api/orders/razorpay', {
+    method: 'POST',
+    body: { addressId },
+    requireAuth: true,
+  });
+}
+
+export async function fetchPaymentConfig(): Promise<{
+  activeGatewayMode: 'razorpay' | 'phonepe' | 'paytm' | 'upi_qr';
+  isGatewayOperational?: boolean;
+  isGatewaySupported?: boolean;
+  adminUpiId: string;
+  adminUpiName: string;
+  adminQrImageUrl: string;
+  razorpayKeyId: string;
+}> {
   try {
-    res = await fetch(`${getApiBaseUrl()}/api/orders/razorpay`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ buyerId: user, addressId }),
-    });
-  } catch (error: any) {
-    throw new Error('Network request failed. Please check your internet connection.');
+    return await apiRequest('/api/settings/payment-config', { method: 'GET' });
+  } catch (err) {
+    console.warn('Could not fetch payment config', err);
+    return {
+      activeGatewayMode: 'razorpay',
+      isGatewayOperational: false,
+      isGatewaySupported: true,
+      adminUpiId: '',
+      adminUpiName: 'FabZone',
+      adminQrImageUrl: '',
+      razorpayKeyId: process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || '',
+    };
   }
-
-  if (!res.ok) {
-    const errJson = await res.json().catch(() => ({}));
-    throw new Error(errJson.error || 'Failed to initialize payment');
-  }
-
-  return (await res.json()) as RazorpayOrderIntent;
 }
 
 export async function createOrder(payload: {
@@ -523,44 +525,33 @@ export async function createOrder(payload: {
   razorpay_order_id?: string | null;
   razorpay_payment_id?: string | null;
   razorpay_signature?: string | null;
-  paymentMethod?: 'cod' | 'online';
+  paymentMethod?: 'cod' | 'online' | 'upi_qr';
+  utr_number?: string | null;
   buyer_id?: string;
 }) {
-  const user = payload.buyer_id ?? (await supabase.auth.getUser()).data.user?.id;
   if (!payload.address_id || payload.address_id === 'null' || payload.address_id === 'undefined') {
     throw new Error('Please select a delivery address before checking out.');
-  }
-  if (!user || user === 'null' || user === 'undefined') {
-    throw new Error('You must be signed in to place an order.');
   }
   const paymentMethod = payload.paymentMethod ?? 'online';
   if (paymentMethod === 'online' && (!payload.razorpay_order_id || !payload.razorpay_payment_id || !payload.razorpay_signature)) {
     throw new Error('Payment confirmation data is missing. Please retry the payment.');
   }
-  let res: Response;
-  try {
-    res = await fetch(`${getApiBaseUrl()}/api/orders/create`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        buyerId: user,
-        addressId: payload.address_id,
-        razorpay_order_id: payload.razorpay_order_id,
-        razorpay_payment_id: payload.razorpay_payment_id,
-        razorpay_signature: payload.razorpay_signature,
-        paymentMethod: paymentMethod,
-      }),
-    });
-  } catch (error: any) {
-    throw new Error('Network request failed. Please check your internet connection.');
+  if (paymentMethod === 'upi_qr' && !isValidUtr(payload.utr_number)) {
+    throw new Error('Please enter a valid 12-character UPI reference / UTR number.');
   }
 
-  if (!res.ok) {
-    const errJson = await res.json().catch(() => ({}));
-    throw new Error(errJson.error || 'Failed to complete order placement');
-  }
-
-  return (await res.json()) as { order_id: string; order_ids: string[] };
+  return apiRequest<{ order_id: string; order_ids: string[] }>('/api/orders/create', {
+    method: 'POST',
+    body: {
+      addressId: payload.address_id,
+      razorpay_order_id: payload.razorpay_order_id,
+      razorpay_payment_id: payload.razorpay_payment_id,
+      razorpay_signature: payload.razorpay_signature,
+      paymentMethod,
+      utr_number: payload.utr_number ? normalizeUtr(payload.utr_number) : undefined,
+    },
+    requireAuth: true,
+  });
 }
 
 export async function cancelOrder(buyerId: string, orderId: string) {

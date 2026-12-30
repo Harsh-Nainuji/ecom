@@ -10,6 +10,7 @@ import { TermsScreen } from '../screens/buyer/TermsScreen';
 import { PrivacyConsentScreen } from '../screens/common/PrivacyConsentScreen';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
+import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
 
 export type BuyerStackParamList = {
   BuyerTabs: undefined;
@@ -23,6 +24,7 @@ export type BuyerStackParamList = {
   PrivacyConsent: undefined;
   Login: undefined;
   Register: undefined;
+  ForgotPassword: undefined;
 };
 
 const Stack = createNativeStackNavigator<BuyerStackParamList>();
@@ -41,7 +43,7 @@ export function BuyerStack() {
       <Stack.Screen name="PrivacyConsent" component={PrivacyConsentScreen} options={{ headerShown: false }} />
       <Stack.Screen name="Login" component={LoginScreen} options={{ title: 'Sign In', headerTintColor: '#c2185b' }} />
       <Stack.Screen name="Register" component={RegisterScreen} options={{ title: 'Create Account', headerTintColor: '#c2185b' }} />
+      <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={{ title: 'Reset Password', headerTintColor: '#c2185b' }} />
     </Stack.Navigator>
   );
 }
-

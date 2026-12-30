@@ -92,17 +92,16 @@ export function OrderDetailScreen() {
     };
   }, [order?.id, session?.user?.id, load]);
 
-  if (!session?.user) {
-    return <ScreenPlaceholder title="Order details" subtitle="Sign in to view this order." />;
-  }
-
   const currentIdx = useMemo(() =>
     ORDER_FLOW.findIndex(s => s.key === order?.order_status), [order]);
 
   const otpVisible = useMemo(() => order?.order_status === 'out_for_delivery', [order]);
   const isCancelled = useMemo(() => order?.order_status === 'cancelled', [order]);
   const canCancel = useMemo(() => ['pending', 'paid'].includes(order?.order_status ?? ''), [order]);
-  const isDelivered = useMemo(() => order?.order_status === 'delivered', [order]);
+
+  if (!session?.user) {
+    return <ScreenPlaceholder title="Order details" subtitle="Sign in to view this order." />;
+  }
 
   async function handleCancel() {
     if (!session?.user || !order) return;
@@ -174,27 +173,65 @@ export function OrderDetailScreen() {
           <Text style={[T.caption, { marginTop: 2 }]}>{new Date(order.placed_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}>
             <View style={{
-              backgroundColor: order.payment_method === 'cod' ? '#fff7ed' : '#f0fdf4',
-              borderColor: order.payment_method === 'cod' ? '#ffedd5' : '#bbf7d0',
+              backgroundColor:
+                order.payment_method === 'cod'
+                  ? '#fff7ed'
+                  : order.payment_method === 'upi_qr'
+                  ? '#f5f3ff'
+                  : '#f0fdf4',
+              borderColor:
+                order.payment_method === 'cod'
+                  ? '#ffedd5'
+                  : order.payment_method === 'upi_qr'
+                  ? '#ddd6fe'
+                  : '#bbf7d0',
               borderWidth: 1,
               borderRadius: R.sm,
               paddingHorizontal: 8,
               paddingVertical: 2,
             }}>
-              <Text style={{ fontSize: 10, fontWeight: '800', color: order.payment_method === 'cod' ? '#ea580c' : '#16a34a' }}>
-                {(order.payment_method || 'online').toUpperCase()}
+              <Text style={{
+                fontSize: 10,
+                fontWeight: '800',
+                color:
+                  order.payment_method === 'cod'
+                    ? '#ea580c'
+                    : order.payment_method === 'upi_qr'
+                    ? '#6d28d9'
+                    : '#16a34a',
+              }}>
+                {order.payment_method === 'upi_qr'
+                  ? 'DIRECT UPI / QR'
+                  : (order.payment_method || 'online').toUpperCase()}
               </Text>
             </View>
           </View>
           {order.payment_method === 'cod' ? (
             order.payment_confirmed_at ? (
               <Text style={[T.caption, { marginTop: 6, color: C.success, fontWeight: '700' }]}>
-                Delivered on {new Date(order.payment_confirmed_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                COD collected on {new Date(order.payment_confirmed_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
               </Text>
             ) : (
               <Text style={[T.caption, { marginTop: 6, color: '#d97706', fontWeight: '700' }]}>
                 Pay on Delivery
               </Text>
+            )
+          ) : order.payment_method === 'upi_qr' ? (
+            order.payment_confirmed_at ? (
+              <Text style={[T.caption, { marginTop: 6, color: C.success, fontWeight: '700' }]}>
+                UPI verified on {new Date(order.payment_confirmed_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+              </Text>
+            ) : (
+              <View style={{ marginTop: 6, gap: 2 }}>
+                <Text style={[T.caption, { color: '#6d28d9', fontWeight: '700' }]}>
+                  Awaiting admin payment verification
+                </Text>
+                {order.utr_number ? (
+                  <Text style={[T.caption, { color: C.text2, fontWeight: '600' }]}>
+                    UTR Ref: {order.utr_number}
+                  </Text>
+                ) : null}
+              </View>
             )
           ) : (
             order.payment_confirmed_at ? (

@@ -1,4 +1,4 @@
-import { LayoutDashboard, PackageSearch, Tag, ShoppingBag, Truck, Users, Coins, Image, Settings } from 'lucide-react';
+import { LayoutDashboard, PackageSearch, Tag, ShoppingBag, Truck, Users, Coins, Image, Settings, ClipboardList, MessageSquare, FileText } from 'lucide-react';
 
 export const navItems = [
   {
@@ -29,9 +29,8 @@ export const navItems = [
   {
     label: 'Orders',
     href: '/orders',
-    icon: Truck,
+    icon: ClipboardList,
   },
-
   {
     label: 'Deliveries',
     href: '/deliveries',
@@ -43,9 +42,19 @@ export const navItems = [
     icon: Coins,
   },
   {
+    label: 'Reviews',
+    href: '/reviews',
+    icon: MessageSquare,
+  },
+  {
     label: 'Banners',
     href: '/banners',
     icon: Image,
+  },
+  {
+    label: 'Terms',
+    href: '/terms',
+    icon: FileText,
   },
   {
     label: 'Settings',
@@ -53,4 +62,3 @@ export const navItems = [
     icon: Settings,
   },
 ];
-

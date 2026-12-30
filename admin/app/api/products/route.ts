@@ -1,60 +1,38 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
+import { buildCorsHeaders } from '@/lib/http/cors';
+import { getContainer } from '@/lib/core/container';
+import { Errors, toErrorResponse } from '@/lib/core/errors';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-};
-
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 200, headers: corsHeaders });
+export async function OPTIONS(request: Request) {
+  return new NextResponse(null, { status: 204, headers: buildCorsHeaders(request, 'GET, OPTIONS') });
 }
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const productId = searchParams.get('id');
-  const query = searchParams.get('query');
-  const categoryId = searchParams.get('categoryId');
-  const limit = parseInt(searchParams.get('limit') || '30', 10);
-
+  const cors = buildCorsHeaders(request, 'GET, OPTIONS');
   try {
-    const supabaseAdmin = getSupabaseAdmin();
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id')?.trim();
+    const products = getContainer().products;
 
-    if (productId) {
-      const { data, error } = await supabaseAdmin
-        .from('products')
-        .select('*, product_images(*), product_variants(*)')
-        .eq('id', productId)
-        .single();
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 404, headers: corsHeaders });
+    if (id) {
+      // Strictly active products only on public endpoint
+      const product = await products.getById(id, false);
+      if (!product) {
+        throw Errors.notFound('Product not found');
       }
-      return NextResponse.json({ product: data }, { headers: corsHeaders });
+      return NextResponse.json({ product }, { headers: cors });
     }
 
-    let req = supabaseAdmin
-      .from('products')
-      .select('*, product_images(*), product_variants(*)')
-      .eq('status', 'active')
-      .order('sponsored_until', { ascending: false, nullsFirst: false })
-      .limit(limit);
+    const rawLimit = Number.parseInt(searchParams.get('limit') || '20', 10);
+    const rawOffset = Number.parseInt(searchParams.get('offset') || '0', 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 20;
+    const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
+    const categoryId = searchParams.get('categoryId')?.trim() || undefined;
+    const query = searchParams.get('q')?.trim() || undefined;
 
-    if (query) {
-      req = req.ilike('name', `%${query}%`);
-    }
-    if (categoryId) {
-      req = req.eq('category_id', categoryId);
-    }
-
-    const { data, error } = await req;
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500, headers: corsHeaders });
-    }
-
-    return NextResponse.json({ products: data ?? [] }, { headers: corsHeaders });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500, headers: corsHeaders });
+    const list = await products.listActive({ limit, offset, categoryId, query });
+    return NextResponse.json({ products: list }, { headers: cors });
+  } catch (err) {
+    return toErrorResponse(err, cors);
   }
 }

@@ -1,28 +1,32 @@
 import { NextResponse } from 'next/server';
-import { assignDeliveryPartner } from '@/lib/actions';
+import { requireAdminRequest } from '@/lib/auth/adminAccess';
+import { buildCorsHeaders } from '@/lib/http/cors';
+import { Errors, toErrorResponse } from '@/lib/core/errors';
+import { getContainer } from '@/lib/core/container';
+import { recordAdminAudit } from '@/lib/core/auditLog';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-};
-
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 200, headers: corsHeaders });
+export async function OPTIONS(request: Request) {
+  return new NextResponse(null, { status: 204, headers: buildCorsHeaders(request, 'POST, OPTIONS') });
 }
 
 export async function POST(request: Request) {
+  const cors = buildCorsHeaders(request, 'POST, OPTIONS');
   try {
-    const { orderId, partnerId } = await request.json();
+    const admin = await requireAdminRequest(request);
+    const body = await request.json().catch(() => null);
+    const orderId = String((body as any)?.orderId || '').trim();
+    const partnerIdRaw = (body as any)?.partnerId;
+    const partnerId = partnerIdRaw ? String(partnerIdRaw).trim() : null;
 
     if (!orderId) {
-      return NextResponse.json({ error: 'orderId is required' }, { status: 400, headers: corsHeaders });
+      throw Errors.badRequest('orderId is required');
     }
 
-    await assignDeliveryPartner(orderId, partnerId || null);
+    await getContainer().delivery.assignPartner(orderId, partnerId);
+    await recordAdminAudit(admin, 'order.assign_delivery', 'order', orderId, { partnerId });
 
-    return NextResponse.json({ success: true }, { headers: corsHeaders });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Server error' }, { status: 500, headers: corsHeaders });
+    return NextResponse.json({ success: true }, { headers: cors });
+  } catch (err) {
+    return toErrorResponse(err, cors);
   }
 }

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from 'react';
-import { Eye, Package, Trash2, ShieldCheck, Tag, Globe } from 'lucide-react';
+import React, { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { Eye, Package, Trash2, Globe } from 'lucide-react';
 import { deleteProduct } from '../../lib/actions';
 
 const statusBadge: Record<string, string> = {
@@ -11,10 +12,31 @@ const statusBadge: Record<string, string> = {
 };
 
 export default function ProductsClient({ products }: { products: any[] }) {
+  const router = useRouter();
   const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  const handleRemove = (product: any) => {
+    if (!confirm(`Remove "${product.name}"? Products referenced in orders should be archived instead.`)) return;
+    setError(null);
+    startTransition(async () => {
+      try {
+        await deleteProduct(product.id);
+        router.refresh();
+      } catch (err) {
+        setError((err as Error).message || 'Failed to remove product');
+      }
+    });
+  };
 
   return (
     <div>
+      {error && (
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
       <div className="rounded-2xl border border-[#F7E4E6] bg-white p-6 premium-shadow">
         {products.length === 0 ? (
           <p className="py-12 text-center text-xs text-slate-400">No products listed in catalog.</p>
@@ -33,6 +55,7 @@ export default function ProductsClient({ products }: { products: any[] }) {
                 </div>
                 <div className="flex items-center gap-3">
                   <button
+                    type="button"
                     onClick={() => setSelectedProduct(product)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold px-3 py-1.5 hover:bg-slate-800 transition-all shadow-sm"
                   >
@@ -44,14 +67,14 @@ export default function ProductsClient({ products }: { products: any[] }) {
                     {product.status}
                   </span>
 
-                  <form action={deleteProduct.bind(null, product.id)}>
-                    <button
-                      type="submit"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[10px] font-bold tracking-wide uppercase text-rose-750 transition hover:bg-rose-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" /> Remove
-                    </button>
-                  </form>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => handleRemove(product)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[10px] font-bold tracking-wide uppercase text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Remove
+                  </button>
                 </div>
               </div>
             ))}
@@ -68,10 +91,11 @@ export default function ProductsClient({ products }: { products: any[] }) {
                 <Package className="w-6 h-6 text-[#c2185b]" />
                 <div>
                   <h3 className="text-lg font-bold text-slate-900">{selectedProduct.name}</h3>
-                  <p className="text-xs text-slate-500 font-semibold">Indian Legal Compliance Specs</p>
+                  <p className="text-xs text-slate-500 font-semibold">Product Details & Compliance</p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedProduct(null)}
                 className="text-slate-400 hover:text-slate-600 text-xl font-bold"
               >
@@ -84,7 +108,7 @@ export default function ProductsClient({ products }: { products: any[] }) {
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pricing & Commercials</p>
                 <div className="flex justify-between">
                   <span className="text-slate-500 font-medium">Selling Price:</span>
-                  <span className="font-black text-slate-900 text-sm">₹{selectedProduct.price.toLocaleString('en-IN')} (Incl. Taxes)</span>
+                  <span className="font-black text-slate-900 text-sm">₹{selectedProduct.price.toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500 font-medium">Seller Partner:</span>
@@ -92,25 +116,25 @@ export default function ProductsClient({ products }: { products: any[] }) {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500 font-medium">Product Images:</span>
-                  <span className="font-bold text-slate-900">{selectedProduct.imageCount} high-res images</span>
+                  <span className="font-bold text-slate-900">{selectedProduct.imageCount} uploaded</span>
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-purple-50/50 p-4 border border-purple-100 space-y-2">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-purple-700">Indian E-Commerce Legal Disclosures</p>
+              <div className="rounded-2xl bg-amber-50/70 p-4 border border-amber-200 space-y-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Legal Compliance Disclosures</p>
                 <div className="flex justify-between">
                   <span className="text-slate-600 font-medium">Country of Origin:</span>
-                  <span className="font-bold text-purple-900 flex items-center gap-1">
-                    <Globe className="w-3 h-3 text-purple-600" /> India (Mandatory Disclosure)
+                  <span className="font-semibold text-amber-900 flex items-center gap-1">
+                    <Globe className="w-3 h-3 text-amber-700" /> Not yet provided by seller
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-600 font-medium">HSN / SAC Code:</span>
-                  <span className="font-mono font-bold text-purple-900">6204 / 6206 (Textiles)</span>
+                  <span className="font-semibold text-amber-900">Pending client tax rules</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600 font-medium">GST Tax Structure:</span>
-                  <span className="font-bold text-slate-900">5% Tax Bracket</span>
+                  <span className="text-slate-600 font-medium">GST Tax Rate:</span>
+                  <span className="font-semibold text-amber-900">Pending client tax rules</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-600 font-medium">Listing Status:</span>

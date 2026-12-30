@@ -1,6 +1,8 @@
 import { getSupabaseAdmin } from '../supabaseAdmin';
+import { requireAdmin } from '../auth/adminAccess';
 
 export async function getAdminDashboardStats() {
+  await requireAdmin();
   const supabase = getSupabaseAdmin();
 
   const since = new Date();
@@ -21,7 +23,11 @@ export async function getAdminDashboardStats() {
     { data: lowStock, error: lowStockError },
     { data: approvals24h, error: approvalsError },
   ] = await Promise.all([
-    supabase.from('orders').select('total_amount'),
+    supabase
+      .from('orders')
+      .select('total_amount')
+      .eq('payment_status', 'paid')
+      .neq('order_status', 'cancelled'),
     supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'buyer'),
     supabase
       .from('profiles')
@@ -29,11 +35,9 @@ export async function getAdminDashboardStats() {
       .eq('role', 'buyer')
       .gte('created_at', since.toISOString()),
     supabase
-      .from('orders')
-      .select('total_amount')
-      .in('order_status', ['paid', 'packed', 'shipped', 'out_for_delivery'])
-      .neq('order_status', 'cancelled')
-      .neq('order_status', 'delivered'),
+      .from('payouts')
+      .select('amount')
+      .eq('status', 'pending'),
     supabase.from('seller_profiles').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
     supabase.from('orders').select('*', { count: 'exact', head: true }).eq('delivery_status', 'failed'),
     supabase.from('orders').select('*', { count: 'exact', head: true }).eq('order_status', 'cancelled'),
@@ -51,7 +55,7 @@ export async function getAdminDashboardStats() {
       .from('product_variants')
       .select('id, stock, products!inner(name, seller_id), size, color')
       .lte('stock', 5)
-      .gt('stock', 0)
+      .order('stock', { ascending: true })
       .limit(10),
     supabase
       .from('profiles')
@@ -77,7 +81,7 @@ export async function getAdminDashboardStats() {
 
   const gmv = (gmvData ?? []).reduce((sum: number, row: any) => sum + Number(row.total_amount ?? 0), 0);
   const pendingPayoutTotal = (pendingPayoutData ?? []).reduce(
-    (sum: number, row: any) => sum + Number(row.total_amount ?? 0),
+    (sum: number, row: any) => sum + Number(row.amount ?? 0),
     0,
   );
 

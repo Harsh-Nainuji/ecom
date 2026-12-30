@@ -1,49 +1,30 @@
-"use client";
+'use client';
 
-import { Bell, Search, Mail } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 
-export function TopBar() {
+export function TopBar({
+  adminEmail = 'Verified Admin',
+  adminSource = 'cloudflare_access',
+}: {
+  adminEmail?: string;
+  adminSource?: string;
+}) {
   return (
-    <header className="flex items-center justify-between px-8 py-6 bg-white border-b border-slate-50">
-      {/* Search Bar */}
-      <div className="flex w-full max-w-md items-center gap-2 rounded-full border border-slate-100 bg-slate-50 px-4 py-2.5 transition-colors focus-within:border-slate-200 focus-within:bg-white shadow-sm">
-        <Search className="h-4 w-4 text-slate-400" />
-        <input 
-          type="text" 
-          placeholder="Search..." 
-          className="flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
-        />
+    <header className="flex h-20 w-full items-center justify-between px-8 border-b border-slate-100 bg-white">
+      <div className="flex items-center gap-3">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-semibold text-emerald-700">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          {adminSource === 'local_dev_bypass' ? 'Local Dev Mode' : 'Cloudflare Access Verified'}
+        </span>
       </div>
 
-      {/* Right Side Icons */}
-      <div className="flex items-center gap-4">
-        <button
-          type="button"
-          onClick={() => window.alert('Inbox is currently empty.')}
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-100 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 shadow-sm"
-        >
-          <Mail className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => window.alert('You have no new notifications.')}
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-100 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 shadow-sm"
-        >
-          <div className="relative">
-            <Bell className="h-4 w-4" />
-            <span className="absolute -right-0.5 -top-0.5 flex h-2 w-2 rounded-full bg-rose-500"></span>
-          </div>
-        </button>
-        
-        {/* Profile */}
-        <div className="ml-2 flex items-center gap-3 border-l border-slate-150 pl-4">
-          <div className="h-9 w-9 overflow-hidden rounded-full border border-slate-200 bg-slate-100 flex items-center justify-center shadow-sm">
-            <span className="text-xs font-black text-slate-600">A</span>
-          </div>
-          <div className="hidden flex-col md:flex">
-            <span className="text-xs font-bold text-slate-800">System Admin</span>
-            <span className="text-[10px] text-slate-400">Control Panel</span>
-          </div>
+      <div className="flex items-center gap-3 pl-4 border-l border-slate-200">
+        <div className="text-right">
+          <p className="text-sm font-bold text-slate-900 leading-tight">{adminEmail}</p>
+          <p className="text-[11px] font-medium text-slate-500">Administrator (Passwordless)</p>
+        </div>
+        <div className="h-10 w-10 rounded-full bg-slate-900 flex items-center justify-center text-white font-bold text-sm">
+          {adminEmail.charAt(0).toUpperCase()}
         </div>
       </div>
     </header>

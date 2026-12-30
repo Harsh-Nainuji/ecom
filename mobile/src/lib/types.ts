@@ -85,8 +85,10 @@ export interface OrderSummary {
   total_amount: number;
   order_status: OrderStatus;
   placed_at: string;
-  payment_method?: 'cod' | 'online';
+  payment_method?: 'cod' | 'online' | 'upi_qr';
+  payment_status?: 'pending' | 'authorized' | 'paid' | 'failed' | 'refunded';
   payment_confirmed_at?: string | null;
+  utr_number?: string | null;
 }
 
 export interface OrderDetail extends OrderSummary {
@@ -113,6 +115,7 @@ export interface OrderDetail extends OrderSummary {
     product: Product;
     variant?: ProductVariant | null;
     quantity: number;
+    unit_price?: number;
     total_price: number;
   }[];
   delivery_otps?: {
@@ -128,6 +131,7 @@ export interface DeliveryAssignmentSummary {
   id: string;
   order_status: OrderStatus;
   delivery_status: DeliveryState;
+  payment_method?: 'cod' | 'online' | 'upi_qr';
   buyer_name: string;
   phone?: string;
   address: string;

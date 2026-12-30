@@ -58,11 +58,11 @@ export function AddressBookScreen() {
     load();
   }, [load]);
 
+  const [isAdding, setIsAdding] = useState(false);
+
   if (!session?.user) {
     return <ScreenPlaceholder title="Addresses" subtitle="Sign in to manage your delivery addresses." />;
   }
-
-  const [isAdding, setIsAdding] = useState(false);
 
   const startEdit = (addr?: Address) => {
     setEditing(addr ?? null);

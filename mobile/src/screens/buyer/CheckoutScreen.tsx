@@ -9,13 +9,19 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  Modal,
+  Image,
+  Linking,
+  ScrollView,
 } from 'react-native';
 import { openRazorpayCheckout } from '../../lib/razorpay';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Lock, RotateCcw } from 'lucide-react-native';
-import { fetchAddresses, fetchCart, createOrder, createRazorpayOrder, upsertAddress } from '../../lib/api/buyer';
+import { Lock, RotateCcw, QrCode, CheckCircle2, Copy, X, Smartphone, Check } from 'lucide-react-native';
+import { fetchAddresses, fetchCart, createOrder, createRazorpayOrder, upsertAddress, fetchPaymentConfig } from '../../lib/api/buyer';
+import { getVariantUnitPrice, isValidUtr, normalizeUtr } from '../../lib/pricing';
+import { showAlert } from '../../lib/confirmDialog';
 import type { Address, CartItemWithProduct } from '../../lib/types';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
@@ -37,6 +43,19 @@ export function CheckoutScreen() {
   const [placing, setPlacing] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'online'>('online');
 
+  const [paymentConfig, setPaymentConfig] = useState<{
+    activeGatewayMode: 'razorpay' | 'phonepe' | 'paytm' | 'upi_qr';
+    isGatewayOperational?: boolean;
+    isGatewaySupported?: boolean;
+    adminUpiId: string;
+    adminUpiName: string;
+    adminQrImageUrl: string;
+    razorpayKeyId: string;
+  } | null>(null);
+  const [showUpiModal, setShowUpiModal] = useState(false);
+  const [utrNumber, setUtrNumber] = useState('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
+
   const [showAddForm, setShowAddForm] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
   const [inlineConsent, setInlineConsent] = useState(false);
@@ -55,9 +74,10 @@ export function CheckoutScreen() {
       if (!session?.user) return;
       setLoading(true);
       try {
-        const [addr, cart] = await Promise.all([
+        const [addr, cart, pConfig] = await Promise.all([
           fetchAddresses(session.user.id),
           fetchCart(session.user.id),
+          fetchPaymentConfig(),
         ]);
         const list = addr ?? [];
         setAddresses(list);
@@ -66,6 +86,7 @@ export function CheckoutScreen() {
           setShowAddForm(true);
         }
         setCartItems(cart ?? []);
+        setPaymentConfig(pConfig);
       } catch (error) {
         console.warn('Checkout load failed', error);
       } finally {
@@ -105,12 +126,115 @@ export function CheckoutScreen() {
     }
   }
 
-  const subtotal = cartItems.reduce((acc, item) => acc + (item.product_variant?.product.price ?? 0) * item.quantity, 0);
+  const subtotal = cartItems.reduce(
+    (acc, item) =>
+      acc +
+      getVariantUnitPrice(item.product_variant?.price_override, item.product_variant?.product?.price) *
+        item.quantity,
+    0
+  );
+
+  function handleCopyUpiId() {
+    const upiId = paymentConfig?.adminUpiId?.trim();
+    if (!upiId) return;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(upiId);
+    }
+    setCopiedUpi(true);
+    showToast('UPI ID copied', 'info');
+    setTimeout(() => setCopiedUpi(false), 2000);
+  }
+
+  function handleOpenUpiApp() {
+    const upiId = paymentConfig?.adminUpiId?.trim();
+    if (!upiId) {
+      showAlert('UPI Unavailable', 'Store UPI ID is not configured yet. Please choose Cash on Delivery or contact support.');
+      return;
+    }
+    const upiName = paymentConfig?.adminUpiName || 'FabZone';
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent('FabZone Order')}`;
+
+    Linking.openURL(upiUrl).catch(() => {
+      showAlert(
+        'UPI App Not Found',
+        'Could not automatically open a UPI app. Please scan the standee QR code or pay using the UPI ID shown below.'
+      );
+    });
+  }
+
+  async function handleConfirmUpiOrder() {
+    if (!selected || placing) return;
+    if (!isValidUtr(utrNumber)) {
+      showAlert('Valid UTR Required', 'Please enter the exact 12-character alphanumeric UPI / UTR reference number from your payment receipt.');
+      return;
+    }
+
+    setPlacing(true);
+    try {
+      const confirmation = await createOrder({
+        address_id: selected.id,
+        paymentMethod: 'upi_qr',
+        buyer_id: session?.user.id,
+        utr_number: normalizeUtr(utrNumber),
+      });
+
+      setShowUpiModal(false);
+      setUtrNumber('');
+      await refresh();
+      showToast('Payment submitted! Order placed successfully.', 'success');
+
+      if (confirmation.order_ids && confirmation.order_ids.length > 1) {
+        if (Platform.OS === 'web') {
+          if (typeof window !== 'undefined') {
+            window.alert(`Your cart had items from ${confirmation.order_ids.length} different sellers, so it was split into ${confirmation.order_ids.length} separate orders for shipping.`);
+          }
+          navigation.replace('OrderDetail', { orderId: confirmation.order_ids[0] });
+        } else {
+          Alert.alert(
+            'Order placed',
+            `Your cart had items from ${confirmation.order_ids.length} different sellers, so it was split into ${confirmation.order_ids.length} separate orders for shipping. You can view each one from Order History.`,
+            [{ text: 'View First Order', onPress: () => navigation.replace('OrderDetail', { orderId: confirmation.order_ids[0] }) }],
+          );
+        }
+      } else {
+        navigation.replace('OrderDetail', { orderId: confirmation.order_id });
+      }
+    } catch (error: any) {
+      Alert.alert('Checkout failed', error?.message || 'Could not verify UPI order.');
+    } finally {
+      setPlacing(false);
+    }
+  }
 
   async function handlePlaceOrder() {
-    if (!selected) {
-      Alert.alert('Select address', 'Choose or add a delivery address to continue.');
+    if (placing) return;
+    if (cartItems.length === 0) {
+      showAlert('Empty cart', 'Add at least one product before placing an order.');
       return;
+    }
+    if (!selected) {
+      showAlert('Select address', 'Choose or add a delivery address to continue.');
+      return;
+    }
+
+    if (paymentMethod === 'online') {
+      const mode = paymentConfig?.activeGatewayMode;
+      // Never silently redirect unimplemented gateways to Razorpay!
+      if (mode === 'phonepe' || mode === 'paytm') {
+        showAlert(
+          'Gateway Temporarily Unavailable',
+          `${mode === 'phonepe' ? 'PhonePe' : 'Paytm'} online checkout is not yet active. Please choose Cash on Delivery or contact support.`
+        );
+        return;
+      }
+      if (mode === 'upi_qr') {
+        if (!paymentConfig?.adminUpiId?.trim() && !paymentConfig?.adminQrImageUrl?.trim()) {
+          showAlert('UPI Not Configured', 'Store UPI payment details are missing. Please choose Cash on Delivery or contact support.');
+          return;
+        }
+        setShowUpiModal(true);
+        return;
+      }
     }
 
     setPlacing(true);
@@ -123,9 +247,8 @@ export function CheckoutScreen() {
           buyer_id: session?.user.id,
         });
       } else {
-        const razorpayKey = process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_5678';
-
         const intent = await createRazorpayOrder(selected.id, session?.user.id);
+        const razorpayKey = paymentConfig?.razorpayKeyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || '';
 
         const payment = await openRazorpayCheckout({
           key: razorpayKey,
@@ -381,7 +504,9 @@ export function CheckoutScreen() {
                       <Text style={styles.itemTimeframe}>Estimated delivery: 3-5 business days</Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', justifyContent: 'center', minWidth: 70 }}>
-                      <Text style={styles.itemPrice}>₹{((prod?.price ?? 0) * item.quantity).toFixed(0)}</Text>
+                      <Text style={styles.itemPrice}>
+                        ₹{(getVariantUnitPrice(variant?.price_override, prod?.price) * item.quantity).toFixed(0)}
+                      </Text>
                       <Text style={styles.itemQty}>Qty: {item.quantity}</Text>
                     </View>
                   </View>
@@ -400,7 +525,9 @@ export function CheckoutScreen() {
             onPress={() => setPaymentMethod('online')}
             activeOpacity={0.8}
           >
-            <Text style={[{ fontSize: 13, fontWeight: '600', color: '#4B5563' }, paymentMethod === 'online' && { color: C.rose, fontWeight: '700' }]}>Online Payment</Text>
+            <Text style={[{ fontSize: 13, fontWeight: '600', color: '#4B5563' }, paymentMethod === 'online' && { color: C.rose, fontWeight: '700' }]}>
+              {paymentConfig?.activeGatewayMode === 'upi_qr' ? 'Direct UPI / QR' : 'Online Payment'}
+            </Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[{ flex: 1, paddingVertical: 12, borderRadius: R.md, borderWidth: 1, alignItems: 'center', borderColor: '#E5E7EB', backgroundColor: '#FFF' }, paymentMethod === 'cod' && { borderColor: C.rose, backgroundColor: C.card2 }]}
@@ -417,7 +544,9 @@ export function CheckoutScreen() {
         <View style={styles.trustRow}>
           <View style={styles.trustItem}>
             <Lock size={12} color={C.muted} strokeWidth={2} />
-            <Text style={styles.trustText}>{paymentMethod === 'cod' ? 'Secure Checkout' : 'Secured by Razorpay'}</Text>
+            <Text style={styles.trustText}>
+              {paymentMethod === 'cod' ? 'Secure Checkout' : paymentConfig?.activeGatewayMode === 'upi_qr' ? 'Direct 0% UPI Payment' : 'Secured by Razorpay'}
+            </Text>
           </View>
           <View style={styles.trustItem}>
             <RotateCcw size={12} color={C.muted} strokeWidth={2} />
@@ -425,14 +554,133 @@ export function CheckoutScreen() {
           </View>
         </View>
         <TouchableOpacity
-          style={[styles.orderButton, (!selected || placing) && styles.orderButtonDisabled]}
-          disabled={!selected || placing}
+          style={[styles.orderButton, (!selected || placing || cartItems.length === 0) && styles.orderButtonDisabled]}
+          disabled={!selected || placing || cartItems.length === 0}
           onPress={handlePlaceOrder}
           activeOpacity={0.9}
         >
-          {placing ? <ActivityIndicator color="#fff" /> : <Text style={styles.orderText}>{paymentMethod === 'cod' ? `Place Order (COD) · ₹${total.toFixed(0)}` : `Pay ₹${total.toFixed(0)} · Place Order`}</Text>}
+          {placing ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.orderText}>
+              {paymentMethod === 'cod'
+                ? `Place Order (COD) · ₹${total.toFixed(0)}`
+                : paymentConfig?.activeGatewayMode === 'upi_qr'
+                ? `Pay via UPI / QR · ₹${total.toFixed(0)}`
+                : `Pay ₹${total.toFixed(0)} · Place Order`}
+            </Text>
+          )}
         </TouchableOpacity>
       </View>
+
+      {/* Direct UPI QR Payment Modal */}
+      <Modal
+        visible={showUpiModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowUpiModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <QrCode size={20} color={C.rose} />
+                <Text style={T.h3}>Pay ₹{total.toFixed(0)} via UPI</Text>
+              </View>
+              <TouchableOpacity onPress={() => setShowUpiModal(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <X size={20} color={C.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.md }} showsVerticalScrollIndicator={false}>
+              {/* 1-Tap UPI Intent on Mobile */}
+              <TouchableOpacity
+                style={styles.upiIntentBtn}
+                onPress={handleOpenUpiApp}
+                activeOpacity={0.8}
+              >
+                <Smartphone size={18} color="#fff" />
+                <Text style={styles.upiIntentText}>Open UPI App (GPay / PhonePe / Paytm)</Text>
+              </TouchableOpacity>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 2 }}>
+                <View style={{ flex: 1, height: 1, backgroundColor: C.border }} />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: C.muted, textTransform: 'uppercase' }}>Or Scan UPI QR</Text>
+                <View style={{ flex: 1, height: 1, backgroundColor: C.border }} />
+              </View>
+
+              {/* QR Image (strictly uses uploaded admin QR — never leaks VPA/amount to 3rd-party qrserver!) */}
+              <View style={styles.qrWrapper}>
+                {paymentConfig?.adminQrImageUrl ? (
+                  <Image
+                    source={{ uri: paymentConfig.adminQrImageUrl }}
+                    style={styles.qrImage}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <View style={[styles.qrImage, { alignItems: 'center', justifyContent: 'center', padding: 12 }]}>
+                    <QrCode size={48} color={C.muted} />
+                    <Text style={{ fontSize: 11, color: C.muted, textAlign: 'center', marginTop: 8 }}>
+                      Use the UPI App button above or pay directly to the UPI ID below.
+                    </Text>
+                  </View>
+                )}
+                <Text style={styles.qrPayeeName}>{paymentConfig?.adminUpiName || 'FabZone Wholesalers'}</Text>
+                
+                {/* Selectable + Copyable UPI ID */}
+                {paymentConfig?.adminUpiId ? (
+                  <View style={styles.upiIdRow}>
+                    <Text style={styles.upiIdLabel}>UPI ID:</Text>
+                    <TextInput
+                      value={paymentConfig.adminUpiId}
+                      editable={false}
+                      selectTextOnFocus
+                      style={styles.upiIdInput}
+                    />
+                    <TouchableOpacity onPress={handleCopyUpiId} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                      {copiedUpi ? <Check size={14} color="#059669" /> : <Copy size={14} color="#4338CA" />}
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+              </View>
+
+              {/* UTR Input Section */}
+              <View style={styles.utrSection}>
+                <Text style={styles.utrTitle}>Step 2: Enter 12-Character UTR / Ref No.</Text>
+                <Text style={styles.utrSubtitle}>
+                  After completing payment in your UPI app, enter the 12-character alphanumeric transaction reference (UTR / Ref ID) from your payment receipt:
+                </Text>
+                <TextInput
+                  style={[INPUT.base, { backgroundColor: '#fff', fontSize: 16, fontWeight: '700', letterSpacing: 1 }]}
+                  placeholder="e.g. 429381920193"
+                  placeholderTextColor={C.muted}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  value={utrNumber}
+                  onChangeText={(v) => setUtrNumber(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))}
+                  maxLength={12}
+                />
+              </View>
+
+              <TouchableOpacity
+                style={[styles.confirmUpiBtn, (!isValidUtr(utrNumber) || placing) && styles.orderButtonDisabled]}
+                disabled={!isValidUtr(utrNumber) || placing}
+                onPress={handleConfirmUpiOrder}
+                activeOpacity={0.9}
+              >
+                {placing ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <CheckCircle2 size={16} color="#fff" />
+                    <Text style={styles.orderText}>I Have Paid · Confirm Order</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -477,5 +725,108 @@ const styles = StyleSheet.create({
   itemTimeframe: { fontSize: 11, color: C.success, fontWeight: '600' },
   itemPrice: { ...T.h4, color: C.text, fontWeight: '700' },
   itemQty: { ...T.caption, color: C.muted },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: S.md,
+  },
+  modalContainer: {
+    backgroundColor: '#fff',
+    borderRadius: R.xl,
+    width: '100%',
+    maxWidth: 420,
+    maxHeight: '90%',
+    overflow: 'hidden',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: S.lg,
+    paddingVertical: S.md,
+    borderBottomWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.surface,
+  },
+  upiIntentBtn: {
+    backgroundColor: '#059669',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: R.md,
+    gap: 8,
+  },
+  upiIntentText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  qrWrapper: {
+    alignItems: 'center',
+    backgroundColor: '#F9FAFB',
+    borderRadius: R.lg,
+    padding: S.md,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  qrImage: {
+    width: 170,
+    height: 170,
+    borderRadius: 8,
+    backgroundColor: '#fff',
+  },
+  qrPayeeName: {
+    ...T.h4,
+    marginTop: S.xs,
+    color: C.text,
+  },
+  upiIdRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  upiIdLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4338CA',
+  },
+  upiIdInput: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1E1B4B',
+    padding: 0,
+  },
+  utrSection: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: R.lg,
+    padding: S.md,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    gap: 4,
+  },
+  utrTitle: {
+    ...T.h4,
+    color: '#92400E',
+  },
+  utrSubtitle: {
+    fontSize: 11,
+    color: '#B45309',
+    lineHeight: 16,
+    marginBottom: 4,
+  },
+  confirmUpiBtn: {
+    ...BTN.primary,
+    backgroundColor: '#1E1B4B',
+  },
 });
 

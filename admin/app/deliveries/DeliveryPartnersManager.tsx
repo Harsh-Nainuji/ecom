@@ -1,8 +1,14 @@
 'use client';
 
 import { useState, useRef, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { Plus, Trash2, Lock, Unlock, AlertCircle, CheckCircle2, Copy } from 'lucide-react';
-import { createDeliveryPartner, blockDeliveryPartner, deleteDeliveryPartner } from '../../lib/actions';
+import {
+  createDeliveryPartner,
+  blockDeliveryPartner,
+  deleteDeliveryPartner,
+  updateDeliveryPartnerStatus,
+} from '../../lib/actions';
 
 export interface DeliveryPartner {
   id: string;
@@ -17,10 +23,11 @@ export interface DeliveryPartner {
 }
 
 export function DeliveryPartnersManager({ initialPartners }: { initialPartners: DeliveryPartner[] }) {
+  const router = useRouter();
   const [partners, setPartners] = useState(initialPartners);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [credentials, setCredentials] = useState<{ email: string; tempPassword: string; code: string } | null>(null);
+  const [credentials, setCredentials] = useState<{ email: string; tempPassword?: string; code: string; invited?: boolean } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   async function handleCreate(formData: FormData) {
@@ -41,7 +48,7 @@ export function DeliveryPartnersManager({ initialPartners }: { initialPartners: 
         const result = await createDeliveryPartner({ fullName, email, phone, vehicleDetails: vehicleDetails || undefined });
         setCredentials(result);
         formRef.current?.reset();
-        window.location.reload();
+        router.refresh();
       } catch (err) {
         setError((err as Error).message);
       }
@@ -64,7 +71,6 @@ export function DeliveryPartnersManager({ initialPartners }: { initialPartners: 
     setError(null);
     startTransition(async () => {
       try {
-        const { updateDeliveryPartnerStatus } = await import('../../lib/actions');
         await updateDeliveryPartnerStatus(id, status);
         setPartners((prev) => prev.map((p) => (p.id === id ? { ...p, accountStatus: status } : p)));
       } catch (err) {
@@ -88,7 +94,9 @@ export function DeliveryPartnersManager({ initialPartners }: { initialPartners: 
 
   function copyCredentials() {
     if (!credentials) return;
-    navigator.clipboard.writeText(`Email: ${credentials.email}\nPassword: ${credentials.tempPassword}\nCode: ${credentials.code}`);
+    navigator.clipboard.writeText(
+      `Email: ${credentials.email}\nCode: ${credentials.code}\nNote: Partner invited via email link to set their own password.`
+    );
   }
 
   return (
@@ -96,7 +104,7 @@ export function DeliveryPartnersManager({ initialPartners }: { initialPartners: 
       <div className="rounded-2xl border border-[#F7E4E6] bg-white p-6 premium-shadow">
         <h3 className="text-sm font-bold text-[#1A1A2D]">Create delivery partner account</h3>
         <p className="text-[10px] text-slate-400 mt-1">
-          Admin-created accounts get a temporary password shown once. Partners can also self-register from the app.
+          Sends a secure passwordless email invite so partners set their own password. No shared or hardcoded passwords are used.
         </p>
         <form ref={formRef} action={handleCreate} className="mt-4 grid gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-1">
@@ -136,9 +144,8 @@ export function DeliveryPartnersManager({ initialPartners }: { initialPartners: 
             <div className="flex items-start gap-2">
               <CheckCircle2 className="h-4 w-4 mt-0.5 flex-shrink-0" />
               <div>
-                <p className="font-bold">Account created! Share these credentials with the partner (shown once):</p>
+                <p className="font-bold">Partner invited! An onboarding email has been sent so they can set their own password securely:</p>
                 <p className="mt-1 font-mono">Email: {credentials.email}</p>
-                <p className="font-mono">Password: {credentials.tempPassword}</p>
                 <p className="font-mono">Partner Code: {credentials.code}</p>
               </div>
             </div>

@@ -1,10 +1,11 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Alert, Platform, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LayoutDashboard, Package, ClipboardList, LogOut, ShoppingBag } from 'lucide-react-native';
+import { LayoutDashboard, Package, ClipboardList, LogOut, ShoppingBag, Percent } from 'lucide-react-native';
 import { SellerDashboardScreen } from '../screens/seller/SellerDashboardScreen';
 import { SellerProductsScreen } from '../screens/seller/SellerProductsScreen';
 import { SellerOrdersScreen } from '../screens/seller/SellerOrdersScreen';
+import { SellerCommissionScreen } from '../screens/seller/SellerCommissionScreen';
 import { useAuth } from '../context/AuthContext';
 import { C } from '../lib/theme';
 
@@ -12,6 +13,7 @@ export type SellerTabParamList = {
   SellerDashboard: undefined;
   SellerProducts: undefined;
   SellerOrders: undefined;
+  SellerCommission: undefined;
 };
 
 const Tab = createBottomTabNavigator<SellerTabParamList>();
@@ -26,6 +28,8 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
     IconComponent = Package;
   } else if (label === 'Orders') {
     IconComponent = ClipboardList;
+  } else if (label === 'Rates') {
+    IconComponent = Percent;
   }
 
   return (
@@ -141,6 +145,15 @@ export function SellerTabs() {
           title: 'Orders',
           tabBarLabel: 'Orders',
           tabBarIcon: ({ focused }) => <TabIcon label="Orders" focused={focused} />,
+        }}
+      />
+      <Tab.Screen
+        name="SellerCommission"
+        component={SellerCommissionScreen}
+        options={{
+          title: 'Commission Rates',
+          tabBarLabel: 'Rates',
+          tabBarIcon: ({ focused }) => <TabIcon label="Rates" focused={focused} />,
         }}
       />
     </Tab.Navigator>

@@ -93,9 +93,7 @@ export function ProductDetailScreen() {
 
   const isInCart = useMemo(() => {
     if (!product) return false;
-    return items.some(
-      (item) => item.variant_id === selectedVariant?.id || item.product_variant?.product?.id === product.id
-    );
+    return items.some((item) => item.variant_id === (selectedVariant?.id ?? product.id));
   }, [items, product, selectedVariant]);
 
   const ratingVal = useMemo(() => {
@@ -186,10 +184,8 @@ export function ProductDetailScreen() {
       showToast('Added to cart!', 'success');
       setTimeout(() => setAddedToCart(false), 2000);
     } catch (err) {
-      console.warn('Cart update notice', err);
-      setAddedToCart(true);
-      showToast('Added to cart!', 'success');
-      setTimeout(() => setAddedToCart(false), 2000);
+      console.warn('Add to cart failed', err);
+      showToast((err as Error).message || 'Could not add item to cart. Please try again.', 'error');
     } finally {
       setCartLoading(false);
     }

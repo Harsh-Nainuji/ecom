@@ -11,10 +11,10 @@ import { useAuth } from '../../context/AuthContext';
 import { ScreenPlaceholder } from '../../components/ScreenPlaceholder';
 import { C, S, R, BTN, T } from '../../lib/theme';
 import { ScreenContainer } from '../../components/ScreenContainer';
+import { useToast } from '../../context/ToastContext';
+import { getVariantUnitPrice } from '../../lib/pricing';
 
 const CARD_COLORS = [C.card0, C.card1, C.card2, C.card3];
-
-import { useToast } from '../../context/ToastContext';
 
 export function CartScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<BuyerStackParamList>>();
@@ -29,13 +29,21 @@ export function CartScreen() {
       showToast(`Cannot add more. Available stock is ${maxStock}!`, 'warning');
       return;
     }
-    await setQuantity(variantId, nextQty);
-    showToast('Cart updated', 'info');
+    try {
+      await setQuantity(variantId, nextQty);
+      showToast('Cart updated', 'info');
+    } catch (err) {
+      showToast((err as Error).message || 'Could not update cart quantity', 'error');
+    }
   };
 
   const handleRemove = async (variantId: string) => {
-    await remove(variantId);
-    showToast('Item removed from cart', 'info');
+    try {
+      await remove(variantId);
+      showToast('Item removed from cart', 'info');
+    } catch (err) {
+      showToast((err as Error).message || 'Could not remove item', 'error');
+    }
   };
 
   useFocusEffect(
@@ -65,12 +73,16 @@ export function CartScreen() {
   }
 
   const subtotal = items.reduce(
-    (acc, item) => acc + (item.product_variant?.product?.price ?? 0) * item.quantity, 0,
+    (acc, item) =>
+      acc +
+      getVariantUnitPrice(item.product_variant?.price_override, item.product_variant?.product?.price) *
+        item.quantity,
+    0,
   );
   const isEmpty = !loading && items.length === 0;
 
   const hasStockIssue = items.some((i) => {
-    const stock = i.product_variant?.stock ?? 10;
+    const stock = Number(i.product_variant?.stock ?? 0);
     return stock <= 0 || i.quantity > stock;
   });
 
@@ -102,7 +114,7 @@ export function CartScreen() {
               <ShoppingCart size={48} color={C.rose} strokeWidth={1.5} style={{ marginBottom: S.xs }} />
               <Text style={T.h3}>Your cart is empty</Text>
               <Text style={[T.bodySmall, { color: C.muted }]}>Browse products and add items to cart</Text>
-              <TouchableOpacity style={styles.browseBtn} onPress={() => navigation.goBack()} activeOpacity={0.8}>
+              <TouchableOpacity style={styles.browseBtn} onPress={() => navigation.navigate('BuyerTabs')} activeOpacity={0.8}>
                 <Text style={styles.browseBtnText}>Browse Products</Text>
               </TouchableOpacity>
             </View>
@@ -135,7 +147,9 @@ export function CartScreen() {
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={styles.name} numberOfLines={2}>{item.product_variant?.product?.name ?? 'Unknown Product'}</Text>
                 {variantLabel ? <Text style={styles.variant}>{variantLabel}</Text> : null}
-                <Text style={styles.price}>₹{(item.product_variant?.product?.price ?? 0).toFixed(0)}</Text>
+                <Text style={styles.price}>
+                  ₹{getVariantUnitPrice(item.product_variant?.price_override, item.product_variant?.product?.price).toFixed(0)}
+                </Text>
                 
                 {isOos ? (
                   <Text style={{ color: '#dc2626', fontSize: 11, fontWeight: '700' }}>⚠️ Out of stock</Text>

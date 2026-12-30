@@ -1,4 +1,5 @@
 import { supabase } from '../supabase';
+import { apiRequest } from '../apiClient';
 import type { OrderStatus, Product, ProductStatus, ProductVariant } from '../types';
 
 export type SellerProduct = Product & { product_variants?: ProductVariant[] };
@@ -33,14 +34,13 @@ export interface SellerOrder {
 }
 
 
-const STATUS_FLOW: OrderStatus[] = ['pending', 'paid', 'packed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled'];
-
-export function getNextOrderStatus(current: OrderStatus): OrderStatus | null {
-  const advanceable: OrderStatus[] = ['pending', 'paid', 'packed', 'shipped', 'out_for_delivery'];
-  const idx = advanceable.indexOf(current);
-  if (idx === -1) return null;
-  const flowFull: OrderStatus[] = ['pending', 'paid', 'packed', 'shipped', 'out_for_delivery', 'delivered'];
-  return flowFull[idx + 1] ?? null;
+export function getNextOrderStatus(current: OrderStatus, paymentMethod?: 'cod' | 'online' | 'upi_qr'): OrderStatus | null {
+  // Sellers can NEVER mark pending online/UPI orders as 'paid' or bypass OTP to mark 'delivered'!
+  if (current === 'paid') return 'packed';
+  if (current === 'pending' && paymentMethod === 'cod') return 'packed';
+  if (current === 'packed') return 'shipped';
+  if (current === 'shipped') return 'out_for_delivery';
+  return null;
 }
 
 export async function fetchSellerDashboardStats(sellerId: string): Promise<SellerDashboardStats> {
@@ -144,40 +144,32 @@ export async function upsertSellerProduct(
   return productId;
 }
 
-export async function deleteSellerProduct(productId: string): Promise<void> {
-  // 1. Clean up cart items and images
-  try {
-    await supabase.from('cart_items').delete().eq('product_id', productId);
-  } catch {
-    // Ignore cleanup error
-  }
-  try {
-    await supabase.from('product_images').delete().eq('product_id', productId);
-  } catch {
-    // Ignore cleanup error
-  }
-
-  // 2. Attempt hard delete from products table
-  const { error } = await supabase.from('products').delete().eq('id', productId);
-  
-  if (error) {
-    // 3. Fallback: If product is referenced in existing orders, archive/soft-delete it
-    const { error: archiveError } = await supabase
-      .from('products')
-      .update({ status: 'inactive' })
-      .eq('id', productId);
-      
-    if (archiveError) throw new Error(archiveError.message);
-  }
+export async function deleteSellerProduct(productId: string): Promise<{ mode: 'deleted' | 'archived' }> {
+  return apiRequest<{ success: boolean; mode: 'deleted' | 'archived' }>(
+    `/api/v1/seller/products/${encodeURIComponent(productId)}`,
+    { method: 'DELETE', requireAuth: true }
+  );
 }
 
-export async function adjustVariantStock(variantId: string, delta: number) {
-  const { data, error } = await supabase
-    .rpc('increment_stock', { p_variant_id: variantId, p_delta: delta });
+export async function adjustVariantStock(variantId: string, delta: number): Promise<number> {
+  const res = await apiRequest<{ variantId: string; stock: number }>(
+    `/api/v1/seller/products/${encodeURIComponent(variantId)}/stock`,
+    { method: 'POST', body: { delta }, requireAuth: true }
+  );
+  return res.stock;
+}
 
-  if (error) throw new Error(error.message);
-  
-  return data as number; // Returns the new stock value
+export async function fetchActiveCommissionSetting(samplePrice?: number): Promise<{
+  commissionPercent: number;
+  mode: 'flat' | 'tiered';
+  slabs: Array<{ id: string; min_price: number; max_price: number | null; percent: number }>;
+  quote: { unitPrice: number; rate: number; platformFee: number; sellerPayout: number } | null;
+}> {
+  const qs = samplePrice !== undefined ? `?samplePrice=${encodeURIComponent(String(samplePrice))}` : '';
+  return apiRequest(`/api/v1/seller/commission${qs}`, {
+    method: 'GET',
+    requireAuth: true,
+  });
 }
 
 export async function fetchSellerOrders(sellerId: string, statusFilter?: OrderStatus): Promise<SellerOrder[]> {
@@ -208,12 +200,15 @@ export async function fetchSellerOrders(sellerId: string, statusFilter?: OrderSt
     vehicle_number: order.vehicle_number,
     lr_number: order.lr_number,
     items:
-      order.order_items?.map((item: any) => ({
-        id: item.id,
-        productName: item.product?.[0]?.name ?? 'Product',
-        quantity: item.quantity,
-        totalPrice: Number(item.total_price ?? 0),
-      })) ?? [],
+      order.order_items?.map((item: any) => {
+        const prod = Array.isArray(item.product) ? item.product[0] : item.product;
+        return {
+          id: item.id,
+          productName: prod?.name ?? 'Product',
+          quantity: item.quantity,
+          totalPrice: Number(item.total_price ?? 0),
+        };
+      }) ?? [],
   }));
 }
 

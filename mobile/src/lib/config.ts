@@ -1,25 +1,33 @@
 import Constants from 'expo-constants';
 
+const DEFAULT_PROD_API_URL = 'https://ecom-tau-bice.vercel.app';
+
 /**
- * Enterprise Environment Configuration Helper
- * Resolves API Base URL dynamically for Expo Web, iOS, Android, and Physical Devices.
+ * Centralized API Base URL resolution.
+ * Never uses insecure HTTP in production builds or Expo tunnel hostnames.
  */
 export function getApiBaseUrl(): string {
-  // 1. Environment variable override
-  if (process.env.EXPO_PUBLIC_API_BASE_URL) {
-    return process.env.EXPO_PUBLIC_API_BASE_URL.replace(/\/$/, '');
+  const configured = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, '');
   }
 
-  // 2. Auto-detect host IP for physical device testing in Expo Go / Dev builds
-  const debuggerHost = Constants.expoConfig?.hostUri || Constants.manifest2?.extra?.expoGo?.debuggerHost;
-  if (debuggerHost) {
-    const hostIp = debuggerHost.split(':')[0];
-    if (hostIp && hostIp !== 'localhost' && hostIp !== '127.0.0.1') {
-      return `http://${hostIp}:3000`;
+  // Local LAN auto-detection allowed ONLY in __DEV__ and never for *.exp.direct tunnels
+  if (__DEV__) {
+    const debuggerHost = Constants.expoConfig?.hostUri || Constants.manifest2?.extra?.expoGo?.debuggerHost;
+    if (debuggerHost) {
+      const hostIp = debuggerHost.split(':')[0];
+      const isLocalIp =
+        hostIp &&
+        hostIp !== 'localhost' &&
+        hostIp !== '127.0.0.1' &&
+        !hostIp.endsWith('.exp.direct') &&
+        /^\d{1,3}(\.\d{1,3}){3}$/.test(hostIp);
+      if (isLocalIp) {
+        return `http://${hostIp}:3000`;
+      }
     }
   }
 
-  // 3. Hard fallback — standalone/physical device builds have no debuggerHost,
-  // so they always land here. Must point to the deployed backend, never localhost.
-  return 'https://ecom-tau-bice.vercel.app';
+  return DEFAULT_PROD_API_URL;
 }

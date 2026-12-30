@@ -101,8 +101,14 @@ export function BuyerHomeScreen() {
   useEffect(() => { loadInitial(); }, []);
 
   useEffect(() => {
-    if (!query && !selectedCategory) return;
-    runSearch(query, selectedCategory);
+    const timer = setTimeout(() => {
+      if (!query.trim() && !selectedCategory) {
+        loadInitial();
+        return;
+      }
+      runSearch(query, selectedCategory);
+    }, 300);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, selectedCategory]);
 

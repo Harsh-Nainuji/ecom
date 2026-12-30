@@ -1,4 +1,5 @@
 import {
+  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -8,6 +9,7 @@ import {
 import { AlertOctagon, Mail, LogOut } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
+import { showAlert } from '../../lib/confirmDialog';
 import { C, S, R, BTN, T, CARD } from '../../lib/theme';
 
 interface SellerSuspendedScreenProps {
@@ -55,9 +57,16 @@ export function SellerSuspendedScreen({ reason }: SellerSuspendedScreenProps) {
             Please review your documents and email support to appeal or correct your registration details.
           </Text>
           
-          <TouchableOpacity style={styles.emailBtn}>
+          <TouchableOpacity
+            style={styles.emailBtn}
+            onPress={() => {
+              Linking.openURL('mailto:info.fabzone1@gmail.com?subject=Seller%20Account%20Appeal').catch(() => {
+                showAlert('Contact Support', 'Please email info.fabzone1@gmail.com with your business name and registered phone number.');
+              });
+            }}
+          >
             <Mail size={16} color={C.rose} />
-            <Text style={styles.emailBtnText}>Email support@fabzone.dev</Text>
+            <Text style={styles.emailBtnText}>Email info.fabzone1@gmail.com</Text>
           </TouchableOpacity>
         </View>
 

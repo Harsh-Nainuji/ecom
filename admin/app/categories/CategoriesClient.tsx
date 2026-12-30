@@ -1,23 +1,27 @@
 "use client";
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Plus, Trash2, Tag, Image as ImageIcon } from 'lucide-react';
 import { createCategory, deleteCategory } from '../../lib/actions';
 
 export default function CategoriesClient({ categories }: { categories: any[] }) {
+  const router = useRouter();
   const [showAddModal, setShowAddModal] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleAddCategory = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSaving(true);
+    setError(null);
     try {
       const formData = new FormData(e.currentTarget);
       await createCategory(formData);
       setShowAddModal(false);
-      window.location.reload();
+      router.refresh();
     } catch (err: any) {
-      alert("Failed to add category: " + err.message);
+      setError(err.message || 'Failed to add category');
     } finally {
       setSaving(false);
     }
@@ -25,16 +29,22 @@ export default function CategoriesClient({ categories }: { categories: any[] }) 
 
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Are you sure you want to delete category "${name}"?`)) return;
+    setError(null);
     try {
       await deleteCategory(id);
-      window.location.reload();
+      router.refresh();
     } catch (err: any) {
-      alert("Failed to delete category: " + err.message);
+      setError(err.message || 'Failed to delete category');
     }
   };
 
   return (
     <div>
+      {error && (
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
       <div className="flex justify-end mb-4">
         <button
           onClick={() => setShowAddModal(true)}

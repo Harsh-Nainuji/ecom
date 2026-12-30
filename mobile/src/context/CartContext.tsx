@@ -1,4 +1,4 @@
-import { PropsWithChildren, createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { PropsWithChildren, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { CartItemWithProduct } from '../lib/types';
 import { fetchCart, removeCartItem, updateCartItem } from '../lib/api/buyer';
 import { useAuth } from './AuthContext';
@@ -18,6 +18,11 @@ export function CartProvider({ children }: PropsWithChildren) {
   const { session } = useAuth();
   const [items, setItems] = useState<CartItemWithProduct[]>([]);
   const [loading, setLoading] = useState(false);
+  const itemsRef = useRef<CartItemWithProduct[]>([]);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   const refresh = useCallback(async () => {
     if (!session?.user) {
@@ -29,7 +34,6 @@ export function CartProvider({ children }: PropsWithChildren) {
       const data = await fetchCart(session.user.id);
       setItems(data ?? []);
     } catch (error) {
-      // eslint-disable-next-line no-console
       console.warn('Failed to load cart', error);
     } finally {
       setLoading(false);
@@ -37,25 +41,29 @@ export function CartProvider({ children }: PropsWithChildren) {
   }, [session?.user]);
 
   const setQuantity = useCallback(async (variantId: string, quantity: number) => {
-    if (!session?.user) return;
+    if (!session?.user) throw new Error('Please sign in to update your cart');
+    const prevSnapshot = itemsRef.current;
     setItems((prev) =>
       prev.map((item) => (item.variant_id === variantId ? { ...item, quantity } : item))
     );
     try {
       await updateCartItem(session.user.id, variantId, quantity);
     } catch (error) {
-      console.warn('Failed to sync cart quantity', error);
-      refresh();
+      setItems(prevSnapshot);
+      await refresh();
+      throw error;
     }
   }, [session?.user, refresh]);
 
   const addToCart = useCallback(async (variantId: string, quantity: number = 1, productId?: string) => {
-    if (!session?.user) return;
-    const existing = items.find((item) => item.variant_id === variantId || (productId && item.product_variant?.product?.id === productId));
+    if (!session?.user) throw new Error('Please sign in to add items to your cart');
+    const prevSnapshot = itemsRef.current;
+    // Match strictly by variant_id (never merge distinct sizes/colors of same product!)
+    const existing = prevSnapshot.find((item) => item.variant_id === variantId);
     const newQty = (existing?.quantity ?? 0) + quantity;
     if (existing) {
       setItems((prev) =>
-        prev.map((item) => (item.id === existing.id ? { ...item, quantity: newQty } : item))
+        prev.map((item) => (item.variant_id === variantId ? { ...item, quantity: newQty } : item))
       );
     }
     try {
@@ -63,19 +71,22 @@ export function CartProvider({ children }: PropsWithChildren) {
       const updated = await fetchCart(session.user.id);
       setItems(updated ?? []);
     } catch (error) {
-      console.warn('Failed to add to cart', error);
-      refresh();
+      setItems(prevSnapshot);
+      await refresh();
+      throw error;
     }
-  }, [session?.user, items, refresh]);
+  }, [session?.user, refresh]);
 
   const remove = useCallback(async (variantId: string) => {
-    if (!session?.user) return;
+    if (!session?.user) throw new Error('Please sign in to update your cart');
+    const prevSnapshot = itemsRef.current;
     setItems((prev) => prev.filter((item) => item.variant_id !== variantId));
     try {
       await removeCartItem(session.user.id, variantId);
     } catch (error) {
-      console.warn('Failed to remove cart item', error);
-      refresh();
+      setItems(prevSnapshot);
+      await refresh();
+      throw error;
     }
   }, [session?.user, refresh]);
 

@@ -17,6 +17,8 @@ export default async function OrdersPage(props: { searchParams: Promise<{ paymen
     orders = orders.filter((o: any) => o.paymentMethod === 'cod');
   } else if (filter === 'online') {
     orders = orders.filter((o: any) => o.paymentMethod === 'online' || !o.paymentMethod);
+  } else if (filter === 'upi_qr') {
+    orders = orders.filter((o: any) => o.paymentMethod === 'upi_qr');
   }
 
   return (
@@ -30,6 +32,7 @@ export default async function OrdersPage(props: { searchParams: Promise<{ paymen
           <div className="flex gap-1.5 bg-slate-100 p-1 rounded-xl text-xs">
             <a href="/orders" className={`px-3 py-1.5 rounded-lg font-bold transition-all ${!filter ? 'bg-[#c2185b] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>All</a>
             <a href="/orders?paymentMethod=online" className={`px-3 py-1.5 rounded-lg font-bold transition-all ${filter === 'online' ? 'bg-[#c2185b] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Online</a>
+            <a href="/orders?paymentMethod=upi_qr" className={`px-3 py-1.5 rounded-lg font-bold transition-all ${filter === 'upi_qr' ? 'bg-[#c2185b] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>UPI QR</a>
             <a href="/orders?paymentMethod=cod" className={`px-3 py-1.5 rounded-lg font-bold transition-all ${filter === 'cod' ? 'bg-[#c2185b] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>COD</a>
           </div>
           <div className="flex items-center gap-2 rounded-full border border-[#F7E4E6] bg-white px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm">

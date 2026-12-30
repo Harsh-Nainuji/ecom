@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
-import { C, S, R, T } from '../../lib/theme';
+import { C, S, R } from '../../lib/theme';
 import { supabase } from '../../lib/supabase';
+import { apiRequest } from '../../lib/apiClient';
+import { showAlert, showConfirm } from '../../lib/confirmDialog';
 import { exportUserDataPDF } from '../../lib/pdfGenerator';
-import { ShieldCheck, Download, Trash2, ArrowLeft, Lock, FileText } from 'lucide-react-native';
+import { ShieldCheck, Download, Trash2, ArrowLeft, Lock } from 'lucide-react-native';
 
 export function PrivacyConsentScreen({ navigation }: any) {
-  const { session, profile, signOut } = useAuth();
+  const { profile, signOut } = useAuth();
   const [exporting, setExporting] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -22,40 +24,32 @@ export function PrivacyConsentScreen({ navigation }: any) {
 
       await exportUserDataPDF(profile, count || 0);
     } catch (err: any) {
-      Alert.alert('Export Error', err.message);
+      showAlert('Export Error', err.message || 'Could not export your data.');
     } finally {
       setExporting(false);
     }
   };
 
   const handleDeleteAccount = async () => {
-    Alert.alert(
+    showConfirm(
       'Permanent Account Deletion',
-      'Under DPDPA 2023 (Right to Erasure), deleting your account will permanently purge your profile, address book, and catalog data. This action cannot be undone.\n\nAre you sure you want to delete your account permanently?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete Permanently',
-          style: 'destructive',
-          onPress: async () => {
-            setDeleting(true);
-            try {
-              if (session?.user?.id) {
-                // Delete seller profile if seller
-                await supabase.from('seller_profiles').delete().eq('id', session.user.id);
-                // Delete user profile
-                await supabase.from('profiles').delete().eq('id', session.user.id);
-              }
-              await signOut();
-              Alert.alert('Account Deleted', 'Your personal data has been deleted permanently.');
-            } catch (err: any) {
-              Alert.alert('Deletion Error', err.message);
-            } finally {
-              setDeleting(false);
-            }
-          },
-        },
-      ]
+      'Under DPDPA 2023 (Right to Erasure), deleting your account will permanently purge your login and personal profile data. Active orders must be completed or cancelled first.\n\nAre you sure?',
+      async () => {
+        setDeleting(true);
+        try {
+          await apiRequest('/api/v1/account/delete', {
+            method: 'POST',
+            requireAuth: true,
+          });
+          await signOut();
+          showAlert('Account Deleted', 'Your account and personal data have been permanently deleted.');
+        } catch (err: any) {
+          showAlert('Deletion Error', err.message || 'Could not delete account.');
+        } finally {
+          setDeleting(false);
+        }
+      },
+      { confirmLabel: 'Delete Permanently', destructive: true }
     );
   };
 

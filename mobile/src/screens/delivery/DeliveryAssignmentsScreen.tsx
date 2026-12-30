@@ -46,6 +46,17 @@ export function DeliveryAssignmentsScreen() {
     load();
   }, [load]);
 
+  const activeCount = useMemo(
+    () =>
+      assignments.filter(
+        (assignment) =>
+          assignment.delivery_status !== 'completed' &&
+          assignment.delivery_status !== 'failed' &&
+          assignment.order_status !== 'cancelled'
+      ).length,
+    [assignments],
+  );
+
   if (!session?.user) {
     return <ScreenPlaceholder title="Deliveries" subtitle="Sign in to view assignments." />;
   }
@@ -53,11 +64,6 @@ export function DeliveryAssignmentsScreen() {
   if (profile?.role !== 'delivery') {
     return <ScreenPlaceholder title="Deliveries" subtitle="Switch to a delivery account to continue." />;
   }
-
-  const activeCount = useMemo(
-    () => assignments.filter((assignment) => assignment.delivery_status !== 'completed').length,
-    [assignments],
-  );
 
   return (
     <FlatList
@@ -119,7 +125,9 @@ export function DeliveryAssignmentsScreen() {
             </View>
 
             <View style={styles.amountRow}>
-              <Text style={T.label}>COD Amount</Text>
+              <Text style={T.label}>
+                {item.payment_method === 'cod' ? 'COD Amount to Collect' : 'Order Total (Prepaid / Verified Online)'}
+              </Text>
               <Text style={T.price}>₹{item.total_amount.toLocaleString()}</Text>
             </View>
 

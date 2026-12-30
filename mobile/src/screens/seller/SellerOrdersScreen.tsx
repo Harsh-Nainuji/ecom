@@ -86,15 +86,7 @@ export function SellerOrdersScreen() {
     };
   }, [session?.user?.id, profile?.role, load]);
 
-  if (!session?.user) {
-    return <ScreenPlaceholder title="Seller Orders" subtitle="Sign in to view your orders." />;
-  }
-
-  if (profile?.role !== 'seller') {
-    return <ScreenPlaceholder title="Seller Orders" subtitle="Switch to a seller account to access this section." />;
-  }
-
-  // Wholesale Dispatch State
+  // Wholesale Dispatch State (all hooks MUST run unconditionally before early returns!)
   const [dispatchOrder, setDispatchOrder] = useState<SellerOrder | null>(null);
   const [shippingType, setShippingType] = useState<'retail' | 'wholesale'>('wholesale');
   const [transporterName, setTransporterName] = useState('');
@@ -105,8 +97,16 @@ export function SellerOrdersScreen() {
   const [packageImage, setPackageImage] = useState<{ uri: string; base64: string; fileName: string; mimeType: string } | null>(null);
   const [submittingDispatch, setSubmittingDispatch] = useState(false);
 
+  if (!session?.user) {
+    return <ScreenPlaceholder title="Seller Orders" subtitle="Sign in to view your orders." />;
+  }
+
+  if (profile?.role !== 'seller') {
+    return <ScreenPlaceholder title="Seller Orders" subtitle="Switch to a seller account to access this section." />;
+  }
+
   const handleAdvanceStatus = async (order: SellerOrder) => {
-    const next = getNextOrderStatus(order.order_status);
+    const next = getNextOrderStatus(order.order_status, order.payment_method);
     if (!next || next === 'cancelled') return;
 
     if (next === 'shipped' || next === 'out_for_delivery') {

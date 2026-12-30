@@ -675,12 +675,14 @@ create table if not exists public.home_banners (
 
 alter table public.home_banners enable row level security;
 
-create policy if not exists "Anyone can view active banners"
+drop policy if exists "Anyone can view active banners" on public.home_banners;
+create policy "Anyone can view active banners"
   on public.home_banners
   for select
   using (active = true);
 
-create policy if not exists "Admins manage banners"
+drop policy if exists "Admins manage banners" on public.home_banners;
+create policy "Admins manage banners"
   on public.home_banners
   for all
   using (public.is_admin())
@@ -691,15 +693,18 @@ insert into storage.buckets (id, name, public)
 values ('home-banners', 'home-banners', true)
 on conflict (id) do nothing;
 
-create policy if not exists "Public read home banners"
+drop policy if exists "Public read home banners" on storage.objects;
+create policy "Public read home banners"
   on storage.objects for select
   using (bucket_id = 'home-banners');
 
-create policy if not exists "Admins upload home banners"
+drop policy if exists "Admins upload home banners" on storage.objects;
+create policy "Admins upload home banners"
   on storage.objects for insert
   with check (bucket_id = 'home-banners' and public.is_admin());
 
-create policy if not exists "Admins delete home banners"
+drop policy if exists "Admins delete home banners" on storage.objects;
+create policy "Admins delete home banners"
   on storage.objects for delete
   using (bucket_id = 'home-banners' and public.is_admin());
 

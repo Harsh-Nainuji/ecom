@@ -81,14 +81,15 @@ export function DeliveryDetailScreen() {
 
   async function handleVerify() {
     if (!order) return;
-    if (otp.length < 4) {
-      Alert.alert('Enter OTP', 'Please enter the 4-6 digit OTP shared with the customer.');
+    const cleanedOtp = otp.replace(/\D/g, '').trim();
+    if (!/^\d{6}$/.test(cleanedOtp)) {
+      Alert.alert('Enter OTP', 'Please enter the exact 6-digit OTP provided by the customer.');
       return;
     }
     setActionLoading(true);
     setOtpError(null);
     try {
-      await verifyDeliveryOtp(order.id, otp);
+      await verifyDeliveryOtp(order.id, cleanedOtp);
       setOtp('');
       await load();
       Alert.alert('Delivery Confirmed', 'Order marked as delivered.');
@@ -280,7 +281,7 @@ export function DeliveryDetailScreen() {
                       if (actionLoading) return;
                       setActionLoading(true);
                       try {
-                        await confirmCashCollection(order.id, session.user.id);
+                        await confirmCashCollection(order.id);
                         await load();
                         Alert.alert('Success', 'Cash collection confirmed.');
                       } catch (err) {

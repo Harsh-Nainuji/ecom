@@ -159,8 +159,22 @@ export default async function Home() {
           </div>
           {usage ? (
             <div className="flex flex-col items-center justify-center flex-1 mb-4">
-              <div className="relative h-36 w-36 rounded-full border-[10px] border-slate-100 border-t-[#c2185b] border-r-[#c2185b] border-l-[#c2185b] rotate-45 flex items-center justify-center shadow-inner">
-                <div className="-rotate-45 flex flex-col items-center text-center">
+              <div className="relative h-36 w-36 flex items-center justify-center">
+                <svg className="h-36 w-36 -rotate-90" viewBox="0 0 120 120">
+                  <circle cx="60" cy="60" r="50" fill="none" stroke="#f1f5f9" strokeWidth="12" />
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="50"
+                    fill="none"
+                    stroke={usage.usedPercent >= 90 ? '#e11d48' : usage.usedPercent >= 75 ? '#d97706' : '#c2185b'}
+                    strokeWidth="12"
+                    strokeLinecap="round"
+                    strokeDasharray={`${Math.PI * 100}`}
+                    strokeDashoffset={`${Math.PI * 100 * (1 - Math.min(100, Math.max(0, usage.usedPercent)) / 100)}`}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                   <span className="text-2xl font-black text-slate-800 tracking-tight">{usage.usedPercent}%</span>
                   <span className="text-[9px] font-semibold text-slate-400 mt-0.5">Used Capacity</span>
                 </div>

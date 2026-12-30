@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { Plus, Trash2, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { createBanner, deleteBanner, toggleBannerActive } from '../../lib/actions';
 
@@ -15,6 +16,7 @@ export interface Banner {
 }
 
 export function BannersManager({ initialBanners }: { initialBanners: Banner[] }) {
+  const router = useRouter();
   const [banners, setBanners] = useState(initialBanners);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -22,11 +24,16 @@ export function BannersManager({ initialBanners }: { initialBanners: Banner[] })
 
   async function handleCreate(formData: FormData) {
     setError(null);
+    const link = String(formData.get('linkUrl') ?? '').trim();
+    if (link && !/^https?:\/\//i.test(link)) {
+      setError('Link URL must start with https:// or http://');
+      return;
+    }
     startTransition(async () => {
       try {
         await createBanner(formData);
         formRef.current?.reset();
-        window.location.reload();
+        router.refresh();
       } catch (err) {
         setError((err as Error).message);
       }
@@ -39,7 +46,8 @@ export function BannersManager({ initialBanners }: { initialBanners: Banner[] })
     startTransition(async () => {
       try {
         await deleteBanner(id);
-        window.location.reload();
+        setBanners((prev) => prev.filter((b) => b.id !== id));
+        router.refresh();
       } catch (err) {
         setError((err as Error).message);
       }

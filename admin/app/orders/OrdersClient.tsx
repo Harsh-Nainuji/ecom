@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Truck, ExternalLink, Package, ShieldCheck, Edit3 } from 'lucide-react';
-import { updateOrderWholesaleDetails, uploadPayoutProof } from '../../lib/actions';
+import { useRouter } from 'next/navigation';
+import { Truck, ExternalLink, Package, ShieldCheck, Edit3, CheckCircle2, QrCode, Copy, Check } from 'lucide-react';
+import { updateOrderWholesaleDetails, uploadPayoutProof, markOrderAsPaid } from '../../lib/actions';
 
 const statusBadge: Record<string, string> = {
   pending: 'bg-amber-50 text-[#a0522d] border-[#F2E5D5]',
@@ -15,6 +16,7 @@ const statusBadge: Record<string, string> = {
 };
 
 export default function OrdersClient({ orders }: { orders: any[] }) {
+  const router = useRouter();
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
   const [shippingType, setShippingType] = useState<'retail' | 'wholesale'>('wholesale');
   const [transporterName, setTransporterName] = useState('');
@@ -26,6 +28,29 @@ export default function OrdersClient({ orders }: { orders: any[] }) {
   const [lrFile, setLrFile] = useState<File | null>(null);
   const [packageFile, setPackageFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [markingPaidId, setMarkingPaidId] = useState<string | null>(null);
+  const [copiedUtr, setCopiedUtr] = useState<string | null>(null);
+
+  const handleMarkAsPaid = async (orderId: string) => {
+    if (!confirm('Are you sure you verified payment in your Bank / UPI app for this UTR? This will mark the order as Paid.')) {
+      return;
+    }
+    setMarkingPaidId(orderId);
+    try {
+      await markOrderAsPaid(orderId);
+      router.refresh();
+    } catch (err: any) {
+      alert('Failed to update payment status: ' + err.message);
+    } finally {
+      setMarkingPaidId(null);
+    }
+  };
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedUtr(text);
+    setTimeout(() => setCopiedUtr(null), 2000);
+  };
 
   const handleOpenModal = (order: any) => {
     setSelectedOrder(order);
@@ -75,7 +100,7 @@ export default function OrdersClient({ orders }: { orders: any[] }) {
 
       await updateOrderWholesaleDetails(selectedOrder.id, updateData);
       setSelectedOrder(null);
-      window.location.reload();
+      router.refresh();
     } catch (err: any) {
       alert("Failed to update order logistics: " + err.message);
     } finally {
@@ -97,7 +122,7 @@ export default function OrdersClient({ orders }: { orders: any[] }) {
                   <th className="pb-3.5">Placed At</th>
                   <th className="pb-3.5">Buyer</th>
                   <th className="pb-3.5">Seller</th>
-                  <th className="pb-3.5">Amount</th>
+                  <th className="pb-3.5">Amount & Payment</th>
                   <th className="pb-3.5 text-center">Shipping Type</th>
                   <th className="pb-3.5 text-center">Status</th>
                   <th className="pb-3.5 text-right pr-2">Actions</th>
@@ -125,8 +150,57 @@ export default function OrdersClient({ orders }: { orders: any[] }) {
                     </td>
                     <td className="py-4 font-bold text-[#1A1A2D]">{order.buyerName}</td>
                     <td className="py-4 font-semibold text-slate-600">{order.sellerName}</td>
-                    <td className="py-4 font-black text-[#1A1A2D]">
-                      ₹{order.amount.toLocaleString('en-IN')}
+                    <td className="py-4">
+                      <div className="font-black text-[#1A1A2D]">
+                        ₹{order.amount.toLocaleString('en-IN')}
+                      </div>
+                      <div className="mt-1 flex flex-col gap-1">
+                        {order.paymentMethod === 'upi_qr' ? (
+                          <div className="inline-flex flex-col gap-1">
+                            <span className="inline-flex items-center gap-1 w-fit rounded bg-purple-50 px-1.5 py-0.5 text-[9px] font-bold text-purple-700 border border-purple-200">
+                              <QrCode className="w-2.5 h-2.5" /> Direct UPI QR
+                            </span>
+                            {order.utrNumber ? (
+                              <div className="flex items-center gap-1 text-[10px] font-mono font-semibold text-slate-700 bg-slate-100 rounded px-1.5 py-0.5 border border-slate-200 w-fit">
+                                <span>UTR: {order.utrNumber}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => copyToClipboard(order.utrNumber)}
+                                  title="Copy UTR"
+                                  className="text-slate-400 hover:text-slate-700"
+                                >
+                                  {copiedUtr === order.utrNumber ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-amber-600 font-medium">No UTR entered</span>
+                            )}
+                            {order.paymentStatus !== 'paid' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleMarkAsPaid(order.id)}
+                                disabled={markingPaidId === order.id}
+                                className="mt-0.5 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700 transition-all shadow-sm w-fit"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                {markingPaidId === order.id ? 'Verifying...' : 'Verify & Mark Paid'}
+                              </button>
+                            ) : (
+                              <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-0.5">
+                                <CheckCircle2 className="w-3 h-3" /> Paid
+                              </span>
+                            )}
+                          </div>
+                        ) : order.paymentMethod === 'cod' ? (
+                          <span className="inline-flex w-fit rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 border border-amber-200">
+                            COD
+                          </span>
+                        ) : (
+                          <span className="inline-flex w-fit rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-700 border border-blue-200">
+                            Online Gateway
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-4 text-center">
                       <span className={`rounded-lg border px-2 py-0.5 text-[9px] font-extrabold tracking-wide uppercase ${order.shippingType === 'wholesale' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
@@ -177,10 +251,43 @@ export default function OrdersClient({ orders }: { orders: any[] }) {
               </button>
             </div>
 
+            {selectedOrder.paymentMethod === 'upi_qr' && (
+              <div className="mb-4 rounded-2xl border border-purple-200 bg-purple-50/60 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <QrCode className="w-5 h-5 text-purple-700 shrink-0 mt-0.5" />
+                    <div>
+                      <h4 className="text-xs font-bold text-purple-900 uppercase tracking-wide">Direct UPI QR Order</h4>
+                      <p className="text-xs text-purple-800 font-mono mt-1">
+                        UTR / Transaction Ref: <strong className="select-all font-bold text-purple-950 bg-white px-1.5 py-0.5 rounded border border-purple-200">{selectedOrder.utrNumber || 'No UTR submitted'}</strong>
+                      </p>
+                      <p className="text-[11px] text-slate-600 mt-1">
+                        Status: <span className="font-bold uppercase">{selectedOrder.paymentStatus}</span>
+                      </p>
+                    </div>
+                  </div>
+                  {selectedOrder.paymentStatus !== 'paid' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleMarkAsPaid(selectedOrder.id)}
+                      disabled={markingPaidId === selectedOrder.id}
+                      className="shrink-0 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition-all shadow-sm"
+                    >
+                      {markingPaidId === selectedOrder.id ? 'Verifying...' : '✅ Mark Paid'}
+                    </button>
+                  ) : (
+                    <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-1 text-[11px] font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Paid
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <form onSubmit={handleSaveLogistics} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Delivery Mode (Mode Select Karein)
+                  Delivery Mode
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
